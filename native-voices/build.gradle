@@ -21,7 +21,7 @@ android {
     sourceSets.main {
         manifest.srcFile '../AndroidManifest.xml'
         java.srcDirs = ['../src', 'src']
-        assets.srcDirs = ['../assets','../build/bundle/assets']
+        assets.srcDirs = [layout.buildDirectory.dir('reading-assets')]
         res.srcDirs = ['../res']
     }
     androidResources { noCompress += ['zip', 'mp3'] }
@@ -29,6 +29,12 @@ android {
 }
 dependencies {
     implementation files('../build/prev.aar','../build/jsoup.jar')
-    implementation 'com.google.mlkit:genai-text-to-speech:1.0.0-alpha2'
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.1.21'
 }
+
+tasks.register('readingAssets', Sync) {
+    from('../assets') { include 'type/**', 'jsoup.txt', 'licenses/onnxruntime.txt', 'licenses/sherpa-onnx.txt' }
+    from('../build/bundle/assets') { include 'align/**' }
+    into layout.buildDirectory.dir('reading-assets')
+}
+preBuild.dependsOn readingAssets

@@ -86,7 +86,7 @@ final class Cover extends ImageView {
   }
 
   private String writer(String id) {
-    return id.equals("sample") ? "Lewis Carroll" : r.prefs.getString("author:" + id, "");
+    return r.prefs.getString("author:" + id, "");
   }
 
   static void invalidate(Reader r, String id) {
@@ -145,11 +145,6 @@ final class Cover extends ImageView {
   private Bitmap load(String id) {
     File file = new File(r.getCacheDir(), "jacket-" + id + ".jpg");
     try {
-      if (id.equals("sample")) {
-        try (InputStream stream = r.getAssets().open("alice.jpg")) {
-          return BitmapFactory.decodeStream(stream);
-        }
-      }
       if (file.isFile()) {
         Bitmap cached = BitmapFactory.decodeFile(file.getPath());
         if (cached != null) return cached;

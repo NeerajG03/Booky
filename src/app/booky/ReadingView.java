@@ -95,10 +95,7 @@ final class ReadingView extends ListView {
           t.setOnLongClickListener(
               v -> {
                 float[] xy = (float[]) t.getTag();
-                int at = xy == null ? 0 : t.getOffsetForPosition(xy[0], xy[1]);
-                if (xy != null && r.audio.tap(t, i, xy[0], xy[1], true)) return true;
-                r.listening.choose(i, p.suppliedTitle ? 0 : at);
-                return true;
+                return xy != null && r.audio.tap(t, i, xy[0], xy[1], true);
               });
           t.setOnClickListener(
               v -> {
@@ -222,7 +219,7 @@ final class ReadingView extends ListView {
       }
     }
     if (r.audio.current == null
-        && (r.running || r.offset > 0 || r.player != null)
+        && (r.running || r.offset > 0)
         && r.pos < r.rows.size()
         && r.pages.page.get(r.pos) == index) {
       int from = r.pages.offset.get(r.pos), end = from + r.rows.get(r.pos).length();
@@ -296,10 +293,10 @@ final class ReadingView extends ListView {
                 : location[1] - r.pages.offset.get(row))
         .putInt(r.book + "inset", location[2])
         .apply();
-    if (scrolling && (row != r.pos || r.listening.saved || r.audio.saved() >= 0)) {
-      if (r.player != null) r.stop();
+    if (scrolling && (row != r.pos || r.audio.saved() >= 0)) {
+
       if (r.audio.paired()) r.audio.reset();
-      r.listening.clear();
+
       r.pos = row;
       r.offset = r.rangeEnd = 0;
       r.save();
@@ -455,7 +452,7 @@ final class ReadingView extends ListView {
               : l.getLineForVertical(Math.max(0, -remaining - v.getPaddingTop() - 1)) + 1;
       next = new int[] {ix, line >= l.getLineCount() ? 0 : l.getLineStart(line), 0};
     }
-    if (r.running || r.player != null) r.stop();
+    if (r.running) r.stop();
     if (next[1] == 0) next[2] = -measured(next[0]).getPaddingTop();
     else next[2] = 0;
     save(next, true);

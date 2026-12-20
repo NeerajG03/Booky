@@ -31,7 +31,7 @@ final class Audiobooks {
     if (a == null || !job.id.equals(a.r.book)) return;
     boolean fresh = a.current != job.audio;
     a.current = job.audio;
-    if (fresh) a.r.listening.clear();
+
     if (!a.r.running
         && a.last == null
         && a.current != null
@@ -120,13 +120,7 @@ final class Audiobooks {
             });
       return;
     }
-    if (!r.prefs.contains("paired:" + id)) {
-      if (id.equals(ALICE) && !r.prefs.getBoolean("aliceDetached", false)) {
-        PairService.start(
-            r, new ArrayList<>(Collections.singletonList(null)), "Kara Shallenberg · Chapter 1");
-      }
-      return;
-    }
+    if (!r.prefs.contains("paired:" + id)) return;
     loading = true;
     r.io.execute(
         () -> {
@@ -154,24 +148,6 @@ final class Audiobooks {
                 r.refresh();
               });
         });
-  }
-
-  void alice() {
-    if (r.book.equals(ALICE)) {
-      options();
-      return;
-    }
-    File f = new File(r.getFilesDir(), ALICE);
-    if (!f.isFile())
-      try {
-        File pending = new File(r.getFilesDir(), ALICE + ".tmp");
-        Recording.copy(r.getAssets().open("alice.epub"), pending);
-        if (!pending.renameTo(f)) throw new IOException();
-      } catch (Exception e) {
-        r.message("Couldn’t open Alice.");
-        return;
-      }
-    r.load(ALICE, null);
   }
 
   boolean busy() {
@@ -218,8 +194,8 @@ final class Audiobooks {
         current == null
             ? busy() ? PairService.forBook(r.book).progress : "Opening audio…"
             : current.state();
-    r.voice.setText("Audiobook ▾");
-    r.voice.setContentDescription("Audiobook controls, " + state);
+    r.audioLabel.setText("Audiobook ▾");
+    r.audioLabel.setContentDescription("Audiobook controls, " + state);
     r.status.setText(
         current != null && (r.running || !busy())
             ? clock(time()) + " · " + r.percent() + "%"

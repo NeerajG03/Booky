@@ -6,7 +6,6 @@ import android.graphics.*;
 import android.graphics.drawable.*;
 import android.media.*;
 import android.os.*;
-import android.speech.tts.*;
 import android.text.*;
 import android.text.style.*;
 import android.view.*;
@@ -31,44 +30,22 @@ public class Reader extends Activity {
   ReadingView list;
   Pages pages = new Pages();
   Style ui;
-  final ListeningPosition listening = new ListeningPosition(this);
+
   final Audiobooks audio = new Audiobooks(this);
   Cover thumb;
   ImageButton chapters;
-  TextView play, voice;
+  TextView play, audioLabel;
   static final Pattern chapter =
       Pattern.compile("(?i)^(chapter +(?:[ivxlcdm]+|[0-9]+)[.:]?) +(?=.)");
   TextView title, status;
 
   SharedPreferences prefs;
-  String book = "sample", key = "", ai = "";
+  String book = "";
   ArrayList<String> rows = new ArrayList<>();
   ArrayList<Integer> heads = new ArrayList<>();
 
   int pos, size, offset, rangeEnd;
-  boolean running, ready;
-
-  enum Demo {
-    HEART("Kokoro · Heart", "af_heart.mp3", 18286, 35484),
-    EMMA("Kokoro · Emma", "bf_emma.mp3", 16409, 32391),
-    KARA("Kara Shallenberg", "kara.mp3", 19290, 37790);
-    final String name, file;
-    final int second, third;
-
-    Demo(String name, String file, int second, int third) {
-      this.name = name;
-      this.file = file;
-      this.second = second;
-      this.third = third;
-    }
-  }
-
-  Demo demo;
-  volatile int token;
-  TextToSpeech speech;
-  MediaPlayer player;
-  AudioManager sound;
-  AudioFocusRequest focus;
+  boolean running;
   ExecutorService io = Executors.newSingleThreadExecutor(),
       network = Executors.newSingleThreadExecutor();
   Handler handler = new Handler(Looper.getMainLooper());
@@ -119,16 +96,16 @@ public class Reader extends Activity {
     info.setOrientation(LinearLayout.VERTICAL);
     info.setGravity(Gravity.CENTER_VERTICAL);
     info.setPadding(dp(4), 0, dp(2), 0);
-    voice = ui.text("", 15, ui.ink, Style.medium);
+    audioLabel = ui.text("", 15, ui.ink, Style.medium);
     status = ui.text("", 12, ui.muted, Typeface.DEFAULT);
     status.setPadding(0, dp(4), 0, 0);
-    for (TextView v : new TextView[] {voice, status}) {
+    for (TextView v : new TextView[] {audioLabel, status}) {
       v.setSingleLine();
       v.setEllipsize(TextUtils.TruncateAt.END);
       info.addView(v, -1, -2);
     }
     info.setMinimumHeight(dp(48));
-    ui.action(info, 0, 18, this::voices);
+    ui.action(info, 0, 18, audio::options);
     bottom.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
     play =
         ui.pill(
@@ -138,10 +115,7 @@ public class Reader extends Activity {
             () -> {
               if (running) pause();
               else if (audio.paired()) audio.play();
-              else {
-                if (player == null && !listening.saved) list.startAtVisibleLine();
-                start(demo);
-              }
+              else audio.pick();
             });
     bottom.addView(chapters, dp(48), dp(48));
     bottom.addView(aa, dp(48), dp(48));
@@ -154,10 +128,9 @@ public class Reader extends Activity {
   }
 
   void bookChrome() {
-    title.setText(
-        book.equals("sample") ? "Alice in Wonderland" : prefs.getString("title" + book, "Book"));
+    title.setText(prefs.getString("title" + book, "Book"));
     aa.setVisibility(Catalog.audio(book) ? View.GONE : View.VISIBLE);
-    chapters.setVisibility(Catalog.audio(book) || book.equals("sample") ? View.GONE : View.VISIBLE);
+    chapters.setVisibility(Catalog.audio(book) ? View.GONE : View.VISIBLE);
     thumb.bind(book, null);
   }
 
@@ -165,15 +138,12 @@ public class Reader extends Activity {
     super.onCreate(state);
     prefs = getSharedPreferences("reader", 0);
     if (state != null) importTarget = state.getString("importTarget");
-    narrator = prefs.getInt("narrator", 0);
-    ai = prefs.getString("cloudVoice", "");
     size = prefs.getInt("size", 20);
     font = prefs.getInt("font", 0);
     letterSpacing = prefs.getInt("letterSpacing", 1);
     lineSpacing = prefs.getInt("lineSpacing", 1);
     paged = prefs.getBoolean("paged", false);
-    boolean compare = state == null && "app.booky.COMPARE".equals(getIntent().getAction());
-    showShelf = state == null ? !compare : state.getBoolean("shelf");
+    showShelf = state == null || state.getBoolean("shelf");
     hidden = state != null && state.getBoolean("hidden");
     theme = prefs.getInt("theme", 3);
     root = new LinearLayout(this);
@@ -209,41 +179,40 @@ public class Reader extends Activity {
     lp.gravity = Gravity.CENTER_HORIZONTAL;
     lp.setMargins(0, dp(4), 0, dp(getResources().getConfiguration().screenHeightDp < 430 ? 4 : 10));
     root.addView(bottom, lp);
-    sound = getSystemService(AudioManager.class);
-    focus =
-        new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(
-                new AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build())
-            .setOnAudioFocusChangeListener(
-                c -> {
-                  if (c < 0 && running) pause();
-                })
-            .build();
     colors();
-    initSpeech();
-    String id = compare ? "sample" : prefs.getString("current", "sample");
+    String id = prefs.getString("current", "");
     if ("app.booky.LISTEN".equals(getIntent().getAction())) showShelf = false;
-    if (id.equals(Audiobooks.ALICE) && !new File(getFilesDir(), id).exists()) audio.alice();
-    else if (id.equals("sample")) sample();
-    else load(id, null);
-    if (compare) root.post(this::index);
+    if (id.isEmpty() || "sample".equals(id)) {
+      List<String> ids = new Catalog(this).keys("title");
+      if (ids.isEmpty()) emptyLibrary();
+      else load(ids.get(0), null);
+    } else load(id, null);
+  }
+
+  void emptyLibrary() {
+    book = "";
+    rows.clear();
+    pages = new Pages();
+    pos = 0;
+    hidden = false;
+    showShelf = false;
+    if (solo != null) page.removeView(solo);
+    solo = null;
+    top.setVisibility(View.GONE);
+    bottom.setVisibility(View.GONE);
+    list.setVisibility(View.INVISIBLE);
+    list.light.setVisibility(View.INVISIBLE);
+    root.post(
+        () -> {
+          if (!isFinishing() && !isDestroyed() && rows.isEmpty()) library();
+        });
   }
 
   void refresh() {
     list.refresh();
-    if (opening) return;
-    String playback =
-        running
-            ? "Pause"
-            : player != null
-                    || offset > 0
-                    || listening.saved
-                    || audio.paired() && audio.saved() >= 0
-                ? "Resume"
-                : "Listen";
+    if (opening || rows.isEmpty()) return;
+    play.setVisibility(audio.paired() ? View.VISIBLE : View.GONE);
+    String playback = running ? "Pause" : audio.saved() >= 0 ? "Resume" : "Listen";
     play.setText(compactPlayer ? "" : playback);
     play.setContentDescription(playback);
     play.setCompoundDrawablesRelativeWithIntrinsicBounds(
@@ -255,14 +224,9 @@ public class Reader extends Activity {
       audio.chrome();
       return;
     }
-    String prep = demo == null && ai.isEmpty() && narrator >= 0 ? Preparation.summary(this) : "";
-    voice.setText((demo != null ? demo.name : displayVoice()) + "  ▾");
-    voice.setContentDescription("Voice settings, " + voice.getText());
-    Map.Entry<Integer, String> section = pages.navigation.floorEntry(pos);
-    String location = percent() + "% read";
-    if (!compactPlayer && section != null && prep.isEmpty()) location += " · " + section.getValue();
-    status.setText(
-        (book.equals("sample") ? "Voice sample" : location) + (prep.isEmpty() ? "" : " · " + prep));
+    audioLabel.setText("Add audiobook");
+    audioLabel.setContentDescription("Add audiobook");
+    status.setText(percent() + "% read");
   }
 
   void save() {
@@ -271,7 +235,7 @@ public class Reader extends Activity {
 
   void jump(int i) {
     if (!running) {
-      listening.clear();
+
       if (audio.paired()) audio.reset();
     }
     pos = i;
@@ -310,7 +274,7 @@ public class Reader extends Activity {
     prefs.edit().putString("current", id).putString("title" + id, name).apply();
     bookChrome();
     pos = Math.min(rows.size() - 1, prefs.getInt(id + "pos", Math.max(0, pages.start)));
-    listening.restore();
+
     audio.load();
     audio.restoreQueue();
     refresh();
@@ -324,36 +288,8 @@ public class Reader extends Activity {
     }
   }
 
-  void sample() {
-    ArrayList<String> lines = new ArrayList<>();
-    try (BufferedReader r =
-        new BufferedReader(new InputStreamReader(getAssets().open("alice.txt")))) {
-      String line;
-      while ((line = r.readLine()) != null) lines.add(line);
-    } catch (IOException e) {
-      throw new IllegalStateException(e);
-    }
-    Pages layout = new Pages();
-    for (String line : lines) {
-      int i = layout.paragraphs.size();
-      layout.paragraphs.add(new Pages.Paragraph(i, 0, line));
-      layout.page.add(i);
-      layout.offset.add(0);
-    }
-    show("sample", "Alice in Wonderland", lines, new ArrayList<>(), layout);
-  }
-
   interface Pick {
     void pick(int i);
-  }
-
-  void choices(String name, List<String> items, Pick pick) {
-    Settings sheet = new Settings(this, name);
-    for (int i = 0; i < items.size(); i++) {
-      int n = i;
-      sheet.item(items.get(i), null, () -> pick.pick(n));
-    }
-    sheet.show();
   }
 
   int percent() {
@@ -465,8 +401,8 @@ public class Reader extends Activity {
         "Import EPUB, MP3 or M4B files together or separately. Hold a book to edit it. Select"
             + " chapter files together in one import.");
     s.label(
-        "Tap the page to hide controls. Hold a word to listen from there. While listening, tap"
-            + " another word to jump. Tap the small cover to return to the library.");
+        "Tap the page to hide controls. With a matched audiobook, hold a word to listen from there."
+            + " Tap another word to jump. Tap the small cover to return to the library.");
     s.show();
   }
 
@@ -485,7 +421,7 @@ public class Reader extends Activity {
     list.light.setVisibility(busy ? View.INVISIBLE : View.VISIBLE);
     status.setEnabled(!busy);
     if (busy) {
-      voice.setText("Opening book…");
+      audioLabel.setText("Opening book…");
       thumb.setVisibility(View.INVISIBLE);
     } else thumb.setVisibility(View.VISIBLE);
     if (busy) status.setText("");
@@ -524,7 +460,7 @@ public class Reader extends Activity {
                 () -> {
                   if (isDestroyed()) return;
                   loading(false);
-                  if (rows.isEmpty()) sample();
+                  if (rows.isEmpty()) emptyLibrary();
                   else refresh();
                   message("Couldn’t read this book. Choose an unprotected text EPUB under 150 MB.");
                 });
@@ -533,368 +469,27 @@ public class Reader extends Activity {
   }
 
   void index() {
-    if (book.equals("sample")) {
-      choices(
-          "Alice · Play from the start",
-          Arrays.asList(
-              "Google · British",
-              "Heart · American",
-              "Emma · British",
-              "Human · Kara Shallenberg",
-              "Read aloud · selected voice"),
-          i -> {
-            if (i == 0) {
-              google.compare();
-              return;
-            }
-            stop();
-            pos = 0;
-            listening.clear();
-            start(i <= Demo.values().length ? Demo.values()[i - 1] : null);
-          });
-      return;
-    }
     Settings.contents(this);
   }
-
-  ArrayList<Voice> installed = new ArrayList<>();
-
-  void initSpeech() {
-    speech =
-        new TextToSpeech(
-            this,
-            result -> {
-              if (result != 0 || isDestroyed()) return;
-              Set<Voice> all = speech.getVoices();
-              if (all == null) return;
-              for (Voice v : all)
-                if (!v.isNetworkConnectionRequired() && !v.getFeatures().contains("notInstalled"))
-                  installed.add(v);
-              installed.sort(
-                  Comparator.comparing((Voice v) -> !v.getLocale().getLanguage().equals("en"))
-                      .thenComparing(v -> !v.getLocale().equals(Locale.US))
-                      .thenComparing(v -> -v.getQuality())
-                      .thenComparing(Voice::getName));
-              for (Voice v : installed)
-                if (v.getName().equals(prefs.getString("voice", ""))) {
-                  installed.remove(v);
-                  installed.add(0, v);
-                  break;
-                }
-              speech.setSpeechRate(prefs.getFloat("speed", 0.8f));
-              if (!installed.isEmpty()) ready = speech.setVoice(installed.get(0)) == 0;
-            });
-    speech.setOnUtteranceProgressListener(
-        new UtteranceProgressListener() {
-          public void onStart(String id) {}
-
-          public void onDone(String id) {
-            handler.post(
-                () -> {
-                  if (id.equals("" + token)) next();
-                });
-          }
-
-          public void onError(String id) {
-            handler.post(
-                () -> {
-                  if (id.equals("" + token))
-                    fail("Install an offline voice in Android speech settings.");
-                });
-          }
-
-          public void onRangeStart(String id, int begin, int end, int frame) {
-            handler.post(
-                () -> {
-                  if (id.equals("" + token)) {
-                    offset = base + begin;
-                    rangeEnd = base + end;
-                    track(offset);
-                  }
-                });
-          }
-        });
-  }
-
-  int base;
-
-  void track(int at) {
-    listening.checkpoint();
-    list.track(at);
-  }
-
-  int narrator;
-  VoicePreview preview;
-  final GoogleVoices google = new GoogleVoices(this);
-
-  String displayVoice() {
-    if (ai.isEmpty() && narrator == GoogleVoices.ID)
-      return google.britishSelected() ? "Google · British" : "Google · Previous voice";
-    return voiceName().replace("Kokoro · ", "");
-  }
-
-  String voiceName() {
-    if (!ai.isEmpty()) return "Cloud · " + ai + (key.isEmpty() ? " · key needed" : "");
-    if (narrator == GoogleVoices.ID) return "Google · " + prefs.getString("googleLabel", "AI");
-    return narrator < 0 ? "Device voice" : "Kokoro · " + Neural.NAMES[narrator];
-  }
-
-  void voices() {
-    if (opening) return;
-    if (audio.paired()) audio.options();
-    else Settings.voices(this);
-  }
-
-  final SharedPreferences.OnSharedPreferenceChangeListener preparationChanged =
-      (settings, k) -> {
-        if (k == null || isDestroyed()) return;
-        if ("prepTime".equals(k)) message(settings.getString("prepEvent", ""));
-        if (!running && (k.startsWith("prep:") || "prepTime".equals(k))) refresh();
-      };
 
   @Override
   protected void onStart() {
     super.onStart();
     immersive(hidden && !showShelf && shelf == null);
     audio.activate();
-    prefs.registerOnSharedPreferenceChangeListener(preparationChanged);
+
     refresh();
-  }
-
-  void start(Demo recorded) {
-    if (audio.paired()) {
-      audio.play();
-      return;
-    }
-    if (recorded == null && !ai.isEmpty() && key.isEmpty()) {
-      Narration.cloud(this);
-      return;
-    }
-    if (sound.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-      message("Audio is busy.");
-      return;
-    }
-    running = true;
-    demo = recorded;
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    if (player != null) {
-      player.start();
-      if (demo == null)
-        player.setPlaybackParams(
-            player.getPlaybackParams().setSpeed(prefs.getFloat("listenSpeed", 1f)));
-      refresh();
-      tick(token);
-      return;
-    }
-    speak();
-  }
-
-  void speak() {
-    int id = ++token;
-    jump(pos);
-    if (listening.seek == 0) listening.from = offset;
-    if (demo == null && listening.seek == 0) listening.store();
-    if (demo != null) {
-      try (android.content.res.AssetFileDescriptor a = getAssets().openFd(demo.file)) {
-        media(null, a, id);
-      } catch (Exception e) {
-        fail("Recording unavailable.");
-      }
-    } else if (ai.isEmpty() && narrator == GoogleVoices.ID) {
-      google.speak(id, rows.get(pos).substring(offset), offset);
-    } else if (ai.isEmpty() && narrator < 0) {
-      if (!ready) {
-        fail("No offline voice ready. Check Voice → Android speech settings, then reopen Booky.");
-        return;
-      }
-      base = offset;
-      if (speech.speak(rows.get(pos).substring(base), TextToSpeech.QUEUE_FLUSH, null, "" + id)
-          == TextToSpeech.ERROR) fail("Unable to read. Choose another voice.");
-    } else {
-      status.setText("Preparing " + voiceName() + "…");
-      request(id, pos, false);
-    }
-  }
-
-  void request(int id, int i, boolean preload) {
-    String text = rows.get(i).substring(preload ? 0 : listening.from), secret = key, name = ai;
-    int selected = narrator;
-    String volume = book;
-    network.execute(
-        () -> {
-          if (id != token) return;
-          try {
-            File f =
-                name.isEmpty()
-                    ? Neural.shared.render(getApplicationContext(), volume, text, selected)
-                    : Cloud.fetch(getCacheDir(), name, secret, text);
-            if (!preload)
-              handler.post(
-                  () -> {
-                    if (id == token) media(f, null, id);
-                  });
-          } catch (Exception | LinkageError e) {
-            android.util.Log.w("BookyVoice", e.getClass().getSimpleName());
-            if (!preload)
-              handler.post(
-                  () -> {
-                    if (id == token)
-                      fail(
-                          name.isEmpty()
-                              ? "Offline voice unavailable. Check storage or choose an Android"
-                                  + " voice."
-                              : "Couldn’t load AI audio. Check your connection, key and billing or"
-                                  + " select a device voice.");
-                  });
-          }
-        });
-  }
-
-  void media(File f, android.content.res.AssetFileDescriptor a, int id) {
-    try {
-      player = new MediaPlayer();
-      if (a != null) player.setDataSource(a);
-      else player.setDataSource(f.getPath());
-      player.setOnErrorListener(
-          (p, w, x) -> {
-            if (f != null) f.delete();
-            fail("Audio playback failed.");
-            return true;
-          });
-      player.setOnCompletionListener(
-          p -> {
-            if (demo != null) finishBook();
-            else next();
-          });
-      player.setOnPreparedListener(
-          p -> {
-            if (id != token) return;
-            if (demo == null && listening.seek > 0) {
-              p.seekTo(
-                  Math.min(listening.seek, Math.max(0, p.getDuration() - 1)),
-                  MediaPlayer.SEEK_CLOSEST);
-              listening.seek = 0;
-            }
-            p.start();
-            if (demo == null)
-              p.setPlaybackParams(
-                  p.getPlaybackParams().setSpeed(prefs.getFloat("listenSpeed", 1f)));
-            refresh();
-            tick(id);
-            if (demo == null && pos + 1 < rows.size()) request(id, pos + 1, true);
-          });
-      player.prepareAsync();
-    } catch (Exception e) {
-      fail("Unable to open audio.");
-    }
-  }
-
-  final Runnable clockTick = () -> tick(token);
-
-  void tick(int id) {
-    if (id != token || !running || player == null) return;
-    int ms = player.getCurrentPosition(), duration = player.getDuration();
-    int begin = 0;
-    if (demo != null) {
-      int line = ms < demo.second ? 0 : ms < demo.third ? 1 : 2;
-      if (line != pos) jump(line);
-      begin = line == 0 ? 0 : line == 1 ? demo.second : demo.third;
-      duration = line == 0 ? demo.second : line == 1 ? demo.third : duration;
-    }
-    int from = demo == null ? listening.from : 0;
-    int at =
-        from
-            + (int)
-                ((long) (rows.get(pos).length() - from)
-                    * (ms - begin)
-                    / Math.max(1, duration - begin));
-    at = Math.min(rows.get(pos).length() - 1, Math.max(from, at));
-    if (demo == null) {
-      while (at > from && !Character.isWhitespace(rows.get(pos).charAt(at - 1))) at--;
-      offset = at;
-      if (at != from) rangeEnd = 0;
-    }
-    track(at);
-    handler.removeCallbacks(clockTick);
-    handler.postDelayed(clockTick, 250);
-  }
-
-  void next() {
-    handler.removeCallbacks(clockTick);
-    if (player != null) {
-      player.release();
-      player = null;
-    }
-    offset = rangeEnd = 0;
-    if (++pos == rows.size()) {
-      finishBook();
-      return;
-    }
-    speak();
-  }
-
-  void finishBook() {
-    stop();
-    jump(0);
-    status.setText(
-        book.equals("sample") ? "Try the other voice  ·  Same 148 words" : "End of book");
-  }
-
-  void fail(String reason) {
-    stop();
-    message(reason);
   }
 
   void pause() {
-    if (audio.service() != null) {
-      audio.service().pause();
-      return;
-    }
-    if (running) listening.store();
-    if (player != null && player.isPlaying()) {
-      player.pause();
-      running = false;
-      idle();
-    } else {
-      int at = offset, end = rangeEnd;
-      stop();
-      offset = at;
-      rangeEnd = end;
-      refresh();
-    }
-  }
-
-  void idle() {
-    handler.removeCallbacks(clockTick);
-    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    sound.abandonAudioFocusRequest(focus);
-    refresh();
-  }
-
-  void stopForVoiceChange() {
-    int at = offset;
-    stop();
-    offset = at;
+    if (audio.service() != null) audio.service().pause();
   }
 
   void stop() {
-    if (audio.current != null) {
-      audio.stop();
-      running = false;
-    }
-    if (running) listening.store();
-    listening.seek = 0;
-    ++token;
+    if (audio.current != null) audio.stop();
     running = false;
-    demo = null;
     offset = rangeEnd = 0;
-    google.stop();
-    if (speech != null) speech.stop();
-    if (player != null) {
-      player.release();
-      player = null;
-    }
-    idle();
+    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   }
 
   protected void onNewIntent(Intent i) {
@@ -911,8 +506,6 @@ public class Reader extends Activity {
 
   protected void onStop() {
     if (hidden) immersive(false);
-    if (preview != null) preview.stop();
-    prefs.unregisterOnSharedPreferenceChangeListener(preparationChanged);
     remember();
     if (running && !audio.paired()) pause();
     if (Audiobooks.visible.get() == audio) Audiobooks.visible.clear();
@@ -926,8 +519,7 @@ public class Reader extends Activity {
       running = false;
     }
     stop();
-    google.close();
-    speech.shutdown();
+
     io.shutdownNow();
     network.shutdown();
     super.onDestroy();

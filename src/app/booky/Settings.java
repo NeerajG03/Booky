@@ -344,25 +344,6 @@ final class Settings extends Dialog {
     else r.list.jump(r.pos);
   }
 
-  static void confirm(Reader r, String passage, Runnable action) {
-    Settings s = new Settings(r, "Listen from here");
-    TextView quote = s.ui.text(passage, 21, s.ui.ink, s.ui.garamond);
-    quote.setPadding(0, r.dp(12), 0, r.dp(20));
-    s.panel.addView(quote);
-    s.panel.addView(
-        s.ui.pill(
-            "Listen",
-            null,
-            true,
-            () -> {
-              s.dismiss();
-              action.run();
-            }),
-        -1,
-        -2);
-    s.show();
-  }
-
   static void contents(Reader r) {
     Settings s = new Settings(r, "Contents");
     ArrayList<Integer> chapters =
@@ -417,111 +398,6 @@ final class Settings extends Dialog {
         .setLayout(
             Math.min(r.dp(540), r.dp(r.getResources().getConfiguration().screenWidthDp)), -2);
     list.setSelectionFromTop(current, r.dp(80));
-    s.show();
-  }
-
-  static void voices(Reader r) {
-    int group = VoiceDefaults.current(r);
-    Settings s =
-        new Settings(
-            r, (group < 2 ? "American" : "British") + (group % 2 == 0 ? " · Female" : " · Male"));
-    VoicePreview previews = new VoicePreview(s);
-    if (!r.book.equals("sample"))
-      s.panel.addView(
-          s.ui.pill(
-              "Pair audiobook",
-              "listen",
-              true,
-              () -> {
-                previews.stop();
-                s.dismiss();
-                r.audio.pick();
-              }),
-          -1,
-          -2);
-    s.label("Preview first. Tap a name to choose.");
-    for (int i : VoiceCatalog.choices(group)) {
-      if (i == GoogleVoices.ID) {
-        r.google.addBritish(s, previews, false);
-        continue;
-      }
-      boolean selected = r.ai.isEmpty() && r.narrator == i;
-      previews.kokoro(
-          i,
-          selected,
-          () -> {
-            boolean playing = r.running;
-            int at = r.offset;
-            r.stop();
-            Narration.selectLocal(r, i);
-            r.offset = at;
-            if (at > 0 || r.listening.saved) r.listening.store();
-            r.refresh();
-            s.dismiss();
-            if (playing) r.start(null);
-          });
-    }
-    if (r.demo == null && (!r.ai.isEmpty() || r.narrator != GoogleVoices.ID)) {
-      s.label("Speed");
-      float[] speeds = {.8f, 1f, 1.2f, 1.5f};
-      boolean device = r.ai.isEmpty() && r.narrator < 0;
-      String key = device ? "speed" : "listenSpeed";
-      float current = r.prefs.getFloat(key, device ? .8f : 1f);
-      int selected = -1;
-      for (int i = 0; i < speeds.length; i++) if (speeds[i] == current) selected = i;
-      s.choices(
-          new String[] {"0.8×", "1×", "1.2×", "1.5×"},
-          selected,
-          i -> {
-            r.prefs.edit().putFloat(key, speeds[i]).apply();
-            if (device) {
-              r.speech.setSpeechRate(speeds[i]);
-              if (r.running) {
-                r.pause();
-                r.start(null);
-              }
-            } else if (r.running && r.player != null && r.player.isPlaying())
-              r.player.setPlaybackParams(r.player.getPlaybackParams().setSpeed(speeds[i]));
-          });
-    }
-    s.panel.addView(new Space(r), -1, r.dp(14));
-    LinearLayout options = s.row();
-    options.addView(
-        s.ui.pill(
-            "More voice settings",
-            null,
-            false,
-            () -> {
-              previews.stop();
-              s.dismiss();
-              VoiceDefaults.settings(r, true);
-            }),
-        new LinearLayout.LayoutParams(0, -2, 1.45f));
-    options.addView(new Space(r), r.dp(8), 1);
-    options.addView(
-        s.ui.pill(
-            "Audio options",
-            null,
-            false,
-            () -> {
-              previews.stop();
-              s.dismiss();
-              Narration.menu(r);
-            }),
-        s.weight());
-    if (r.book.equals("sample")) s.panel.addView(new Space(r), -1, r.dp(8));
-    if (r.book.equals("sample"))
-      s.panel.addView(
-          s.ui.pill(
-              "Compare samples",
-              null,
-              false,
-              () -> {
-                s.dismiss();
-                r.index();
-              }),
-          -1,
-          -2);
     s.show();
   }
 }

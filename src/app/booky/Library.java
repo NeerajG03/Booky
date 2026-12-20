@@ -131,7 +131,7 @@ final class Library extends Dialog {
     books.remove("sample");
     books.sort(Comparator.comparing(this::name, String.CASE_INSENSITIVE_ORDER));
     books.remove(r.book);
-    if (!r.book.equals("sample")) books.add(0, r.book);
+    if (!r.book.isEmpty()) books.add(0, r.book);
     LinearLayout root = box(true);
     root.setBackgroundColor(ui.surface);
     setContentView(root);
@@ -255,16 +255,6 @@ final class Library extends Dialog {
     s.item("Manage books", "book", this::manageBooks);
     s.item("New group", "add", () -> manage(""));
     s.item("Browse groups", "chapters", this::chooseGroup);
-    s.label("Explore");
-    s.item(
-        "Alice · Narrated chapter 1",
-        "listen",
-        () -> {
-          dismiss();
-          reader.audio.alice();
-        });
-    s.item("Voice sample", "play", () -> open("sample"));
-    s.item("Voice settings", "listen", () -> VoiceDefaults.settings(reader, false));
     s.item("App updates", "more", updates::show);
     s.item("Reading help", "book", reader::help);
     s.show();
@@ -285,8 +275,7 @@ final class Library extends Dialog {
   private void open(String id) {
     dismiss();
     if (id.equals(reader.book)) return;
-    if (id.equals("sample")) reader.sample();
-    else reader.load(id, null);
+    reader.load(id, null);
   }
 
   private void importBook() {
@@ -294,9 +283,7 @@ final class Library extends Dialog {
   }
 
   private String name(String id) {
-    return id.equals("sample")
-        ? "Alice in Wonderland"
-        : reader.prefs.getString("title" + id, "Untitled");
+    return reader.prefs.getString("title" + id, "Untitled");
   }
 
   // A low-contrast engraving tinted from the actual cover.
@@ -355,12 +342,12 @@ final class Library extends Dialog {
 
   private void feature(boolean single) {
     String id = reader.book;
-    boolean sample = id.equals("sample");
-    if (sample) {
+    if (id.isEmpty()) {
+      if (!books.isEmpty()) return;
       LinearLayout box = box(true);
       box.setPadding(dp(22), dp(24), dp(22), dp(26));
       box.setBackground(ui.round(ui.tint(), 28));
-      box.addView(ui.text("Bring a book", 28, ui.ink, ui.display));
+      box.addView(ui.text("Your library starts here", 28, ui.ink, ui.display));
       gap(box, 10);
       box.addView(
           ui.text(
@@ -369,15 +356,7 @@ final class Library extends Dialog {
               ui.ink,
               Typeface.DEFAULT));
       gap(box, 20);
-      box.addView(
-          ui.pill(
-              "Try Alice in Wonderland",
-              "play",
-              true,
-              () -> {
-                dismiss();
-                reader.audio.alice();
-              }));
+      box.addView(ui.pill("Import books", "add", true, this::importBook));
       featured.addView(box, -1, -2);
       return;
     }
@@ -438,7 +417,7 @@ final class Library extends Dialog {
     if (single) author.setGravity(Gravity.CENTER);
     info.addView(author);
     cover.bind(id, author);
-    if (!sample) {
+    {
       gap(info, 13);
       LinearLayout progress = box(false);
       int percent = reader.percent();
@@ -471,27 +450,29 @@ final class Library extends Dialog {
         11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
     actions.addView(read, new LinearLayout.LayoutParams(0, dp(48), 1));
     gap(actions, 8);
-    Runnable listen =
-        () -> {
-          dismiss();
-          reader.play.performClick();
-        };
-    if (single || narrow) {
-      TextView audio = ui.pill(reader.running ? "Pause" : "Listen", null, false, listen);
-      ui.action(audio, ui.surface, 26, listen);
-      audio.setMaxLines(1);
-      audio.setAutoSizeTextTypeUniformWithConfiguration(
-          11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-      actions.addView(audio, new LinearLayout.LayoutParams(0, dp(48), 1));
-    } else {
-      ImageButton audio =
-          ui.icon(
-              reader.running ? "pause" : "listen",
-              reader.running ? "Pause" : "Listen",
-              false,
-              listen);
-      ui.action(audio, ui.surface, 26, listen);
-      actions.addView(audio);
+    if (reader.audio.paired()) {
+      Runnable listen =
+          () -> {
+            dismiss();
+            reader.play.performClick();
+          };
+      if (single || narrow) {
+        TextView audio = ui.pill(reader.running ? "Pause" : "Listen", null, false, listen);
+        ui.action(audio, ui.surface, 26, listen);
+        audio.setMaxLines(1);
+        audio.setAutoSizeTextTypeUniformWithConfiguration(
+            11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        actions.addView(audio, new LinearLayout.LayoutParams(0, dp(48), 1));
+      } else {
+        ImageButton audio =
+            ui.icon(
+                reader.running ? "pause" : "listen",
+                reader.running ? "Pause" : "Listen",
+                false,
+                listen);
+        ui.action(audio, ui.surface, 26, listen);
+        actions.addView(audio);
+      }
     }
     actions.addView(
         ui.icon("more", "Book details", false, () -> new Catalog(reader).details(id)),
@@ -510,7 +491,7 @@ final class Library extends Dialog {
     results.clear();
     for (String id : books) {
       if (home && id.equals(reader.book)) continue;
-      if (home && id.equals("sample") && books.size() > 1) continue;
+
       if (!group.isEmpty() && !members.contains(id)) continue;
       if ((name(id) + " " + reader.prefs.getString("author:" + id, ""))
           .toLowerCase(Locale.ROOT)

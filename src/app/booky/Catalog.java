@@ -64,7 +64,6 @@ final class Catalog {
         .remove("paired:" + id)
         .remove("pausedMatch:" + id)
         .remove("completeMatch:" + id);
-    if (id.equals(Audiobooks.ALICE)) e.remove("aliceDetached");
     Cover.invalidate(r, id);
   }
 
@@ -74,9 +73,9 @@ final class Catalog {
     r.showShelf = true;
     if (target == null) {
       List<String> ids = keys("title");
-      target = ids.isEmpty() ? "sample" : ids.get(0);
+      target = ids.isEmpty() ? "" : ids.get(0);
     }
-    if (target.equals("sample")) r.sample();
+    if (target.isEmpty()) r.emptyLibrary();
     else r.load(target, null);
   }
 
@@ -186,9 +185,7 @@ final class Catalog {
     if (r.isDestroyed()) return;
     PairService.Job job = PairService.forBook(id);
     if (job != null) PairService.cancel(id);
-    boolean preparing = Preparation.active.startsWith("prep:" + id + ":");
-    if (preparing) Preparation.pause = true;
-    if (job != null || preparing) {
+    if (job != null) {
       r.handler.postDelayed(() -> drain(id, pending, epub, audio), 100);
       return;
     }
@@ -215,7 +212,6 @@ final class Catalog {
             .remove(id + "audioTime")
             .remove("completeMatch:" + id)
             .remove("pausedMatch:" + id);
-        if (id.equals(Audiobooks.ALICE)) e.putBoolean("aliceDetached", true);
         r.io.execute(
             () -> {
               for (int i = 0; i < sound.optJSONArray("lengths").length(); i++)
@@ -236,9 +232,9 @@ final class Catalog {
       }
       if (id.equals(r.book)) {
         r.audio.current = null;
-        r.book = "sample";
+        r.book = "";
         r.rows = new ArrayList<>();
-        e.putString("current", replacement == null ? "sample" : replacement);
+        e.putString("current", replacement == null ? "" : replacement);
       } else replacement = r.book;
       e.apply();
       if (r.book.equals(replacement) && r.shelf != null) r.shelf.rebind();

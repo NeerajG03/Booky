@@ -142,23 +142,6 @@ public class Test {
 
   public static void main(String[] args) throws Exception {
     handoff();
-    java.util.Set<Integer> seen = new java.util.HashSet<>();
-    for (int group = 0; group < 4; group++) {
-      int[] choices = VoiceCatalog.choices(group);
-      assert choices.length == (group < 2 ? 4 : 2);
-      for (int id : choices) {
-        assert !VoiceCatalog.style(id).isEmpty();
-        assert seen.add(id) && VoiceCatalog.group(id) == group;
-        if (id == VoiceCatalog.GOOGLE) {
-          assert group == 2;
-        } else {
-          int speaker = VoiceCatalog.SPEAKERS[id];
-          // Kokoro v1 speaker ranges: US female, US male, UK female, UK male.
-          assert (speaker < 11 ? 0 : speaker < 20 ? 1 : speaker < 24 ? 2 : 3) == group;
-          assert VoiceCatalog.NAMES[id].endsWith(group < 2 ? "US" : "UK");
-        }
-      }
-    }
     navigationTest(false, false);
     navigationTest(true, false);
     navigationTest(false, true);

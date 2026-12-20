@@ -183,7 +183,11 @@ final class Imports {
         if (stream != null) stream.write(buf, 0, n);
       }
     }
-    return Cloud.hash(digest.digest());
+    // Retain the double digest used by earlier imports.
+    byte[] hash = digest.digest(digest.digest());
+    StringBuilder hex = new StringBuilder();
+    for (byte b : hash) hex.append(String.format(Locale.ROOT, "%02x", b));
+    return hex.toString();
   }
 
   Part inspect(Uri uri, int index) throws Exception {

@@ -136,11 +136,8 @@ final class Recording {
       for (int i = 0; i < files.size(); i++) {
         File target = new File(folder, "audio" + i);
         Uri uri = files.get(i);
-        copy(
-            uri == null
-                ? c.getAssets().open("kara-ch1.mp3")
-                : c.getContentResolver().openInputStream(uri),
-            target);
+        if (uri == null) throw new IOException("Missing audio file");
+        copy(c.getContentResolver().openInputStream(uri), target);
         MediaMetadataRetriever meta = new MediaMetadataRetriever();
         try {
           meta.setDataSource(target.getPath());

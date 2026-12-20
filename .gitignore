@@ -25,11 +25,6 @@
 /assets/*
 !/assets/alice.epub
 !/assets/alice.txt
-!/assets/alice.jpg
-!/assets/af_heart.mp3
-!/assets/bf_emma.mp3
-!/assets/kara.mp3
-!/assets/kara-ch1.mp3
 !/assets/jsoup.txt
 !/assets/type/
 !/assets/licenses/
