@@ -26,7 +26,7 @@ jobs:
           java-version: '21'
       - name: Prepare dependencies
         run: |
-          sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' 'build-tools;34.0.0' 'build-tools;36.0.0'
           bash build.sh --deps-only
       - name: Test and assemble
         run: |
@@ -58,7 +58,7 @@ jobs:
           name: android-${{ github.run_attempt }}
       - name: Check package and version
         run: |
-          sdkmanager 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging unsigned.apk > package.txt
           grep -F "package: name='app.booky' versionCode='$((GITHUB_RUN_NUMBER+1))' versionName='1.$GITHUB_RUN_NUMBER'" package.txt
           grep -Fx "native-code: 'arm64-v8a'" package.txt
