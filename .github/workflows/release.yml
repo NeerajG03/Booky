@@ -1,0 +1,91 @@
+name: Android
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare dependencies
+        run: |
+          sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'build-tools;36.0.0'
+          bash build.sh --deps-only
+      - name: Test and assemble
+        run: |
+          bash test.sh
+          native-voices/gradlew -p native-voices --no-daemon --max-workers 3 -PbookyVersionCode="$((GITHUB_RUN_NUMBER+1))" assembleRelease
+          cp native-voices/build/outputs/apk/release/*-unsigned.apk unsigned.apk
+          cp updates/release-cert.sha256 .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name != 'pull_request'
+        with:
+          name: android-${{ github.run_attempt }}
+          path: |
+            unsigned.apk
+            release-cert.sha256
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+  release:
+    needs: build
+    if: github.repository == 'NeerajG03/Booky' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    environment: signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: android-${{ github.run_attempt }}
+      - name: Check package and version
+        run: |
+          sdkmanager 'build-tools;36.0.0'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging unsigned.apk > package.txt
+          grep -F "package: name='app.booky' versionCode='$((GITHUB_RUN_NUMBER+1))' versionName='1.$GITHUB_RUN_NUMBER'" package.txt
+          grep -Fx "native-code: 'arm64-v8a'" package.txt
+          if grep -q application-debuggable package.txt; then exit 1; fi
+      - name: Sign and verify
+        env:
+          BOOKY_SIGNER_B64: ${{ secrets.BOOKY_SIGNER_B64 }}
+          BOOKY_SIGNER_PASSWORD: ${{ secrets.BOOKY_SIGNER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$BOOKY_SIGNER_B64" | base64 --decode > "$key"
+          unset BOOKY_SIGNER_B64
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias booky --ks-pass env:BOOKY_SIGNER_PASSWORD --out Booky.apk unsigned.apk
+          unset BOOKY_SIGNER_PASSWORD
+          "$signer" verify --print-certs Booky.apk > certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $(cat release-cert.sha256)" certificate.txt
+          sha256sum Booky.apk > Booky.apk.sha256
+      - name: Publish only from current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          highest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' | sed -nE 's/^v1\.([0-9]+)$/\1/p' | sort -n | tail -1)
+          test "${highest:-0}" -lt "$GITHUB_RUN_NUMBER"
+          gh release create "v1.$GITHUB_RUN_NUMBER" Booky.apk Booky.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Booky 1.$GITHUB_RUN_NUMBER" --notes "Download Booky.apk on an ARM64 Android 9 or newer device. Open it to install or update. Keep your existing installation. See the README for signing and compatibility details." --generate-notes

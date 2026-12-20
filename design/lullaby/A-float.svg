@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="512" height="512">
+<title>Lullaby · Floating headphones</title>
+<g transform="rotate(-6 60 60)" fill="none" stroke="#481E19" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M15 57C13 3 106 1 105 57" stroke-width="5.8"/>
+<path fill="#FFC782" d="M19 51C4 51 3 78 18 78Q22 78 22 73V56Q22 51 19 51ZM101 51C116 50 118 78 102 78Q98 78 98 73V56Q98 51 101 51Z"/><path fill="#FF8A4E" d="M43 42Q60 41 78 42Q84 42 85 49L89 72L87 88L40 89C33 89 29 83 31 76L35 50Q36 42 43 42Z"/>
+<path fill="#FFF8E4" d="M89 72Q84 80 88 88L40 89C28 89 28 73 40 73Z"/>
+<path stroke-width="2.9" d="M63 81L81 80"/>
+<path fill="#F55B32" stroke-width="3.5" d="M42 81L40 98L47 94L54 99L56 81Z"/>
+<path stroke-width="3.8" d="M43 55Q48 62 53 55M67 55Q72 62 77 55M57 62Q60 65.5 63 62"/>
+<path stroke="#FFD7A4" stroke-width="4" d="M41 63H45M75 63H79"/><path stroke-width="3.6" d="M54 26L64 25L56 34L66 33"/>
+</g></svg>
